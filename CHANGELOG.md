@@ -2,6 +2,15 @@
 
 Schema **V.maggiore.minore.patch**: *maggiore* = cambi di struttura, *minore* = nuove funzioni, *patch* = correzioni.
 
+## v2.6.0 — 2026-12-09 · Spese ricorrenti e mese di calendario
+- 🔁 Spese ricorrenti: telefono, Amazon, DAZN, affitto… con giorno di addebito e frequenza (ogni mese, 2, 3, 4, 6 mesi o ogni anno)
+- 🤖 Il giorno in cui vanno giù le registro da sola tra i movimenti; se l'importo era diverso tocchi il movimento e lo correggi
+- Niente doppioni: se l'avevi già segnata (Pagata ✓, notifica, PDF) non la registro di nuovo, e se cancelli un addebito non lo ricreo
+- Ricorrenti modificabili (✎) con il prossimo addebito in elenco; se aggiungi una voce già andata giù questo mese ti chiedo se registrarla
+- 📅 Grafici, "Dove vanno i soldi", limiti per categoria ed export CSV ora per mese di calendario (dall'1 alla fine)
+- Il "ce la fai" e il budget al giorno restano da stipendio a stipendio
+- Movimenti: scegli tra 📅 Mese e 💶 Da stipendio a stipendio, con entrate, uscite e saldo del periodo
+
 ## v2.5.1 — Prezzi carburanti dal PC di casa (2026-11-25)
 - Il sito del Ministero blocca i server di GitHub (verificato): i prezzi ufficiali li pubblica ogni mattina il PC di casa con un timer automatico
 - Se i prezzi non sono disponibili, pulsante "🏛️ Apri Osservaprezzi" per il sito ufficiale

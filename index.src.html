@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- GalleggiApp v2.5.1 · un progetto GPverse · cronologia completa in CHANGELOG (in fondo al codice e nella schermata Novità) -->
+<!-- GalleggiApp v2.6.0 · un progetto GPverse · cronologia completa in CHANGELOG (in fondo al codice e nella schermata Novità) -->
 <html lang="it">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>GalleggiApp</title>
   <meta name="theme-color" content="#0b1120">
-  <meta name="version" content="2.5.1">
+  <meta name="version" content="2.6.0">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GalleggiApp">
@@ -99,12 +99,13 @@
 <body>
 <div id="root"></div>
 <script type="text/babel">
-const { useState, useEffect, useMemo } = React;
+const { useState, useEffect, useMemo, useRef } = React;
 
 // ─── Versione ─────────────────────────────────────────────────────────────
 // Schema V.maggiore.minore.patch — maggiore: cambi di struttura · minore: nuove funzioni · patch: correzioni
-const APP_VERSION = "2.5.1";
+const APP_VERSION = "2.6.0";
 const CHANGELOG = [
+ {"v": "2.6.0", "date": "2026-12-09", "title": "Spese ricorrenti e mese di calendario", "items": ["🔁 Spese ricorrenti: telefono, Amazon, DAZN, affitto… con giorno di addebito e frequenza (ogni mese, 2, 3, 4, 6 mesi o ogni anno)", "🤖 Il giorno in cui vanno giù le registro da sola tra i movimenti; se l'importo era diverso tocchi il movimento e lo correggi", "Niente doppioni: se l'avevi già segnata (Pagata ✓, notifica, PDF) non la registro di nuovo, e se cancelli un addebito non lo ricreo", "Ricorrenti modificabili (✎) con il prossimo addebito in elenco; se aggiungi una voce già andata giù questo mese ti chiedo se registrarla", "📅 Grafici, \"Dove vanno i soldi\", limiti per categoria ed export CSV ora per mese di calendario (dall'1 alla fine)", "Il \"ce la fai\" e il budget al giorno restano da stipendio a stipendio", "Movimenti: scegli tra 📅 Mese e 💶 Da stipendio a stipendio, con entrate, uscite e saldo del periodo"]},
  {"v": "2.5.1", "date": "2026-11-25", "title": "Prezzi carburanti dal PC di casa", "items": ["Il sito del Ministero blocca i server di GitHub (verificato): i prezzi ufficiali li pubblica ogni mattina il PC di casa con un timer automatico", "Se i prezzi non sono disponibili, pulsante \"🏛️ Apri Osservaprezzi\" per il sito ufficiale", "Avviso se i dati hanno più di 2 giorni"]},
  {"v": "2.5.0", "date": "2026-11-25", "title": "Benzinai vicino a te che funziona", "items": ["Ricerca benzinai rifatta: non usa più proxy gratuiti (chiusi o a pagamento, per questo falliva sempre)", "Prezzi ufficiali MIMIT scaricati ogni mattina da GitHub e divisi per zona: l'app scarica solo la tua", "Per Benzina, Diesel, GPL e Metano vedi subito il distributore più vicino e il più economico", "Elenco ordinabile per distanza o prezzo, prezzo self o servito, pulsante 🧭 Vai per la navigazione", "Quanto risparmi su un pieno andando al più economico invece che al più vicino", "Avviso se il prezzo di un distributore non viene aggiornato da più di 3 giorni"]},
  {"v": "2.4.1", "date": "2026-11-17", "title": "Avvio veloce e Firebase più stabile", "items": ["Avvio molto più veloce: il codice arriva già pronto, non viene più tradotto sul telefono a ogni apertura (tolti 2,7 MB da scaricare)", "Se la memoria locale di Firebase dà un errore interno (bug noto di Firestore), l'app ricarica da sola e per 3 giorni usa la memoria normale", "Avviso \"il servizio di accesso non risponde\" solo dopo 15 secondi, con stato della connessione", "Errore di lettura dei dati con il dettaglio esatto, un suggerimento e il pulsante Ricarica"]},
@@ -327,6 +328,39 @@ function effectiveDate(t, payday){
 }
 const inCycle = (t,c,payday) => { const d=effectiveDate(t,payday); return d>=c.start && d<c.end; };
 
+// Mese di calendario (dall'1 alla fine): per grafici, categorie, limiti ed export.
+// Il "ce la fai" resta da stipendio a stipendio.
+const MONTHS_IT = ["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
+function monthOf(date){
+  const d=new Date(date); const start=new Date(d.getFullYear(),d.getMonth(),1), end=new Date(d.getFullYear(),d.getMonth()+1,1);
+  return {start,end,cal:true,key:`${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,"0")}`};
+}
+const shiftMonth = (c,n) => monthOf(new Date(c.start.getFullYear(), c.start.getMonth()+n, 1));
+const monthName  = c => MONTHS_IT[c.start.getMonth()];
+const monthLabel = c => { const s=`${monthName(c)} ${c.start.getFullYear()}`; return s[0].toUpperCase()+s.slice(1); };
+
+// ─── Spese ricorrenti ──────────────────────────────────────────────────────
+// Ogni voce: {id,name,amount,day,category, every:1|2|3|6|12 mesi, month:mese di riferimento (0-11),
+//   auto:true = il giorno dell'addebito l'app registra da sola la spesa, since:"aaaa-mm-gg" da quando esiste,
+//   lastDebit:"aaaa-mm-gg" ultimo addebito già gestito (così se cancelli il movimento non lo ricrea)}
+const FREQS = [[1,"Ogni mese"],[2,"Ogni 2 mesi"],[3,"Ogni 3 mesi"],[4,"Ogni 4 mesi"],[6,"Ogni 6 mesi"],[12,"Ogni anno"]];
+const freqOf = f => Number(f.every)||1;
+const freqLabel = f => { const e=freqOf(f); if(e===1) return `ogni mese il ${f.day}`; if(e===12) return `ogni anno il ${f.day} ${MONTHS_IT[Number(f.month)||0]}`; return `ogni ${e} mesi il ${f.day}`; };
+const monthlyEq = f => f.amount/freqOf(f);
+// Date in cui la ricorrente va giù tra from (incluso) e to (escluso)
+function dueDatesBetween(f, from, to){
+  const out=[]; const every=freqOf(f); const anchor=Number(f.month)||0;
+  const y=from.getFullYear(), m0=from.getMonth()-1;
+  for(let i=0;i<60;i++){
+    const mm=m0+i, yy=y+Math.floor(mm/12), mo=((mm%12)+12)%12;
+    const d=new Date(yy,mo,Math.min(f.day,new Date(yy,mo+1,0).getDate()));
+    if(d>=to) break;
+    if(d>=from && ((mo-anchor)%every+every)%every===0) out.push(d);
+  }
+  return out;
+}
+const nextDue = (f, from=new Date()) => { const d=new Date(from); d.setHours(0,0,0,0); return dueDatesBetween(f,d,new Date(d.getFullYear()+2,d.getMonth(),d.getDate()))[0]; };
+
 // ─── Firebase ──────────────────────────────────────────────────────────────
 function useFb(){
   const [fb,setFb]=useState(window.__fb||null);
@@ -394,6 +428,14 @@ function useDocument(fb, path, enabled=true){
 const ONE_OFF_MIN = 100;
 const isReimb  = t => t.type==="out" && !!t.reimb;               // spesa di trasferta che l'azienda ti ridà
 const isOneOff = t => t.type==="out" && t.source!=="benzinapp" && !t.fixedId && !t.reimb && (t.oneOff===true || (t.oneOff===undefined && t.amount>=ONE_OFF_MIN));
+// Una spesa inserita a mano (o da notifica/PDF) "è" la ricorrente f? stessa categoria e importo simile (±5%),
+// oppure il nome della ricorrente nella descrizione con importo vicino (±25%).
+function looksLikeFixed(t,f){
+  if(t.type!=="out" || t.fixedId || isReimb(t) || t.source==="benzinapp") return false;
+  const fw=normName(f.name||"").split(" ").filter(w=>w.length>=4);
+  return (t.category===f.category && Math.abs(t.amount-f.amount)<=Math.max(1,f.amount*0.05)) ||
+         (fw.length>0 && fw.some(w=>normName(t.note||"").includes(w)) && Math.abs(t.amount-f.amount)<=Math.max(2,f.amount*0.25));
+}
 
 function computeCycle({cycle, now, txs, budget}){
   const payday = budget.payday;
@@ -419,26 +461,22 @@ function computeCycle({cycle, now, txs, budget}){
   const startBalance  = hasStartBal ? Number(budget.startBalance)||0 : 0;
 
   // Spese fisse non ancora pagate in questo mese
-  const fixed = budget.fixed||[];
+  // solo le ricorrenti che vanno giù in questo mese (quelle ogni 2/3/6/12 mesi non sempre)
+  const dueIn = f => dueDatesBetween(f, cycle.start, cycle.end)[0];
+  const fixed = (budget.fixed||[]).filter(dueIn);
   const paidFixedIds = new Set(outs.filter(t=>t.fixedId).map(t=>t.fixedId));
   // Una fissa conta come pagata anche se l'hai inserita come spesa normale (a mano, da notifica o PDF):
   // stessa categoria e importo simile (±5%), oppure il nome della fissa nella descrizione.
   const fixedMatch = new Map();   // id movimento -> id fissa
-  (budget.fixed||[]).forEach(f=>{
+  fixed.forEach(f=>{
     if(paidFixedIds.has(f.id)) return;
-    const fn=normName(f.name||""); const fw=fn.split(" ").filter(w=>w.length>=4);
-    const hit=outs.find(t=>!t.fixedId && !fixedMatch.has(t.id) && !isReimb(t) && t.source!=="benzinapp" &&
-      ((t.category===f.category && Math.abs(t.amount-f.amount)<=Math.max(1,f.amount*0.05)) ||
-       (fw.length && fw.some(w=>normName(t.note||"").includes(w)) && Math.abs(t.amount-f.amount)<=Math.max(2,f.amount*0.25))));
+    const hit=outs.find(t=>!fixedMatch.has(t.id) && looksLikeFixed(t,f));
     if(hit){ fixedMatch.set(hit.id,f.id); paidFixedIds.add(f.id); }
   });
   const isFixedLike = t => !!t.fixedId || fixedMatch.has(t.id);
   // in un mese iniziato a metà, le fisse con scadenza prima dell'inizio le considero già pagate
-  const fixedDate = f => { const d=new Date(cycle.start); const sd=cycle.start.getDate();
-    if(f.day>=sd) d.setDate(Math.min(f.day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));
-    else { d.setDate(1); d.setMonth(d.getMonth()+1); d.setDate(Math.min(f.day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate())); }
-    return d; };
-  const pendingFixed = isCurrent ? fixed.filter(f=>!paidFixedIds.has(f.id) && !(partial && fixedDate(f)<effStart)) : [];
+  const fixedDate = f => new Date(dueIn(f));
+  const pendingFixed = isCurrent ? fixed.filter(f=>!paidFixedIds.has(f.id) && !(partial && fixedDate(f)<effStart) && !(f.since && fixedDate(f)<new Date(f.since+"T00:00:00"))) : [];
   const pendingFixedTotal = pendingFixed.reduce((a,f)=>a+f.amount,0);
   // scadenze: quando tocca a ogni fissa ancora da pagare
   const today0 = new Date(now); today0.setHours(0,0,0,0);
@@ -553,7 +591,7 @@ function TxRow({t,onDelete,onEdit}){
       <div style={{width:38,height:38,borderRadius:12,background:"var(--surface-2)",display:"grid",placeItems:"center",fontSize:18,flexShrink:0}}>{c.icon}</div>
       <div style={{flex:1,minWidth:0}}>
         <div style={{fontSize:14,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{t.note||c.label}</div>
-        <div style={{fontSize:11,color:"var(--text-faint)"}}>{fmtDate(t.date)} · {c.label}{t.fixedId?" · fissa":isReimb(t)?(t.reimbBy?" · 🧾 rimborsata":" · 🧾 da rimborsare"):isOneOff(t)?" · 🔧 straordinaria":""}{t.source==="pdf"?" · 📄":t.source==="notifica"?" · 🔔":t.source==="lista"?" · 🛒":t.source==="salvadanaio"?" · 🐷":""}</div>
+        <div style={{fontSize:11,color:"var(--text-faint)"}}>{fmtDate(t.date)} · {c.label}{t.fixedId?(t.source==="ricorrente"?" · 🔁 addebito automatico":" · 🔁 ricorrente"):isReimb(t)?(t.reimbBy?" · 🧾 rimborsata":" · 🧾 da rimborsare"):isOneOff(t)?" · 🔧 straordinaria":""}{t.source==="pdf"?" · 📄":t.source==="notifica"?" · 🔔":t.source==="lista"?" · 🛒":t.source==="salvadanaio"?" · 🐷":""}</div>
       </div>
       <div className="num" style={{fontWeight:700,fontSize:15,color:t.type==="in"?"var(--green)":"var(--text)"}}>{t.type==="in"?"+":"−"}{eur(t.amount)}</div>
       {onDelete && !fuel && <button aria-label="Elimina" onClick={e=>{e.stopPropagation();onDelete(t);}} style={{background:"none",border:"none",color:"var(--text-faint)",fontSize:16,padding:4}}>✕</button>}
@@ -582,7 +620,7 @@ function limitRows(limits,stats){
     return {...catOf(id),lim,spent,pct,level,timePct};
   }).sort((a,b)=>b.pct-a.pct);
 }
-function LimitsCard({limits,stats,onOpenSettings}){
+function LimitsCard({limits,stats,month,onOpenSettings}){
   const rows=limitRows(limits,stats);
   if(!rows.length) return null;
   const col={over:"var(--red)",warn:"var(--amber)",fast:"var(--yellow)",ok:"var(--green)"};
@@ -591,7 +629,7 @@ function LimitsCard({limits,stats,onOpenSettings}){
   return (
     <div style={{...card,borderColor:alerts?"rgba(245,166,35,.55)":"var(--border)"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-        <div style={{fontWeight:700}}>🎯 Limiti del mese{alerts?<span style={{color:"var(--amber)"}}> · {alerts} da tenere d'occhio</span>:""}</div>
+        <div style={{fontWeight:700}}>🎯 Limiti di {monthName(month)}{alerts?<span style={{color:"var(--amber)"}}> · {alerts} da tenere d'occhio</span>:""}</div>
         <button onClick={onOpenSettings} style={{background:"none",border:"none",color:"var(--text-faint)",fontSize:12,textDecoration:"underline"}}>modifica</button>
       </div>
       {rows.map(r=>(
@@ -604,14 +642,14 @@ function LimitsCard({limits,stats,onOpenSettings}){
             <div style={{height:"100%",width:`${Math.min(100,r.pct)}%`,background:col[r.level],borderRadius:5}}/>
             <div title="punto del mese in cui sei" style={{position:"absolute",left:`calc(${r.timePct}% - 1px)`,top:0,bottom:0,width:2,background:"var(--text)",opacity:.7}}/>
           </div>
-          <div style={{fontSize:11,color:"var(--text-faint)",marginTop:2}}>{r.spent<r.lim?`Restano ${eur0(r.lim-r.spent)} fino al prossimo stipendio`:`Superato di ${eur0(r.spent-r.lim)}`}</div>
+          <div style={{fontSize:11,color:"var(--text-faint)",marginTop:2}}>{r.spent<r.lim?`Restano ${eur0(r.lim-r.spent)} fino a fine ${monthName(month)}`:`Superato di ${eur0(r.spent-r.lim)}`}</div>
         </div>
       ))}
       <div style={{fontSize:11,color:"var(--text-faint)"}}>La tacca bianca è il punto del mese in cui sei: se la barra la supera, stai spendendo più in fretta del previsto.</div>
     </div>
   );
 }
-function Home({stats,cycle,onPayFixed,recent,onAdd,onImport,onEdit,onOpenSettings,hasBudget,paydayHint,pendingReimb,onOpenReimb,limits,recurring,onAcceptRecurring,onDismissRecurring}){
+function Home({stats,monthStats,month,cycle,onPayFixed,recent,onAdd,onImport,onEdit,onOpenSettings,hasBudget,paydayHint,pendingReimb,onOpenReimb,limits,recurring,onAcceptRecurring,onDismissRecurring}){
   const [explain,setExplain]=useState(false);
   const v=stats.verdict.level;
   const rate=eur(stats.dailyRate);
@@ -705,7 +743,7 @@ function Home({stats,cycle,onPayFixed,recent,onAdd,onImport,onEdit,onOpenSetting
       <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:10}}>
         <Tile title="Entrate" value={eur0(stats.totalIncome)} color="var(--green)" sub={stats.salaryPending?`incl. ${eur0(stats.salaryPending)} stipendio previsto`:"registrate"}/>
         <Tile title="Già speso" value={eur0(stats.spent)} sub={[stats.fixedSpent>0&&`fisse ${eur0(stats.fixedSpent)}`,stats.oneOffSpent>0&&`straordinarie ${eur0(stats.oneOffSpent)}`,stats.reimbSpent>0&&`trasferte ${eur0(stats.reimbSpent)}`].filter(Boolean).join(" · ")||"tutte spese di tutti i giorni"}/>
-        <Tile title="Fisse da pagare" value={eur0(stats.pendingFixedTotal)} color="var(--amber)" sub={`${stats.pendingFixed.length} voci`}/>
+        <Tile title="Addebiti in arrivo" value={eur0(stats.pendingFixedTotal)} color="var(--amber)" sub={`${stats.pendingFixed.length} ${stats.pendingFixed.length===1?"ricorrente":"ricorrenti"} prima dello stipendio`}/>
         <Tile title="Disponibile" value={eur0(stats.available)} color={stats.available>=0?"var(--text)":"var(--red)"} sub="tolte le fisse"/>
       </div>
 
@@ -721,14 +759,14 @@ function Home({stats,cycle,onPayFixed,recent,onAdd,onImport,onEdit,onOpenSetting
       )}
       {(()=>{ const soon=stats.fixedDue.filter(f=>f.inDays<=5); if(!soon.length) return null; return (
         <div style={{...card,borderColor:soon.some(f=>f.inDays<0)?"rgba(240,89,110,.55)":"rgba(245,166,35,.5)"}}>
-          <div style={{fontWeight:700,marginBottom:6}}>📅 Scadenze in arrivo</div>
+          <div style={{fontWeight:700,marginBottom:6}}>📅 Addebiti in arrivo</div>
           {soon.map(f=>(
             <div key={f.id} style={{display:"flex",alignItems:"center",gap:10,padding:"6px 0",borderBottom:"1px solid var(--border)"}}>
               <span style={{fontSize:18}}>{catOf(f.category).icon}</span>
               <div style={{flex:1,minWidth:0}}><div style={{fontSize:14,fontWeight:600}}>{f.name}</div>
-                <div style={{fontSize:11,color:f.inDays<0?"var(--red)":f.inDays<=1?"var(--amber)":"var(--text-faint)"}}>{f.inDays<0?`scaduta da ${-f.inDays} ${f.inDays===-1?"giorno":"giorni"}`:f.inDays===0?"scade oggi":f.inDays===1?"scade domani":`tra ${f.inDays} giorni · ${fmtDate(f.due)}`}</div></div>
+                <div style={{fontSize:11,color:f.inDays<0?"var(--red)":f.inDays<=1?"var(--amber)":"var(--text-faint)"}}>{f.inDays<0?`doveva andare giù ${-f.inDays===1?"ieri":`${-f.inDays} giorni fa`}`:f.inDays===0?"va giù oggi":f.inDays===1?"va giù domani":`tra ${f.inDays} giorni · ${fmtDate(f.due)}`}{f.auto!==false&&f.inDays>=0?" · 🤖 si registra da sola":""}</div></div>
               <b className="num">{eur(f.amount)}</b>
-              <button onClick={()=>onPayFixed(f)} style={{...btnG,padding:"6px 10px",fontSize:12}}>Pagata ✓</button>
+              {(f.auto===false||f.inDays<0) && <button onClick={()=>onPayFixed(f)} style={{...btnG,padding:"6px 10px",fontSize:12}}>Pagata ✓</button>}
             </div>
           ))}
         </div>); })()}
@@ -738,44 +776,45 @@ function Home({stats,cycle,onPayFixed,recent,onAdd,onImport,onEdit,onOpenSetting
           {recurring.slice(0,2).map(r=>(
             <div key={r.key} style={{marginTop:8,padding:"10px 12px",background:"var(--surface-2)",borderRadius:12}}>
               <div style={{fontSize:14}}><b>{catOf(r.category).icon} {r.name}</b> · circa <b className="num">{eur(r.amount)}</b> verso il giorno {r.day}</div>
-              <div style={{fontSize:11,color:"var(--text-faint)",marginTop:2}}>Trovata in {r.cycles} mesi diversi. Se la metti tra le fisse, il bilancio la toglie subito dal disponibile e ti avvisa prima della scadenza.</div>
+              <div style={{fontSize:11,color:"var(--text-faint)",marginTop:2}}>Trovata in {r.cycles} mesi diversi. Se la metti tra le ricorrenti, il bilancio la toglie subito dal disponibile e il giorno dell'addebito la registra da sola.</div>
               <div style={{display:"flex",gap:8,marginTop:8}}>
                 <button onClick={()=>onDismissRecurring(r)} style={{...btnG,padding:"7px 12px",fontSize:13}}>No, grazie</button>
-                <button onClick={()=>onAcceptRecurring(r)} style={{...btnP,flex:1,padding:"7px 12px",fontSize:13}}>＋ Aggiungi alle fisse</button>
+                <button onClick={()=>onAcceptRecurring(r)} style={{...btnP,flex:1,padding:"7px 12px",fontSize:13}}>＋ Aggiungi alle ricorrenti</button>
               </div>
             </div>
           ))}
         </div>
       )}
-      <LimitsCard limits={limits} stats={stats} onOpenSettings={onOpenSettings}/>
+      <LimitsCard limits={limits} stats={monthStats} month={month} onOpenSettings={onOpenSettings}/>
 
       {stats.fixedDue.filter(f=>f.inDays>5).length>0 && (
         <div style={card}>
-          <div style={{fontWeight:700,marginBottom:6}}>📌 Altre spese fisse da pagare</div>
+          <div style={{fontWeight:700,marginBottom:6}}>🔁 Altri addebiti prima dello stipendio</div>
           {stats.fixedDue.filter(f=>f.inDays>5).map(f=>(
             <div key={f.id} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderBottom:"1px solid var(--border)"}}>
               <span style={{fontSize:18}}>{catOf(f.category).icon}</span>
               <div style={{flex:1}}>
                 <div style={{fontSize:14,fontWeight:600}}>{f.name}</div>
-                <div style={{fontSize:11,color:"var(--text-faint)"}}>verso il {fmtDate(f.due)} · tra {f.inDays} giorni</div>
+                <div style={{fontSize:11,color:"var(--text-faint)"}}>il {fmtDate(f.due)} · tra {f.inDays} giorni{f.auto!==false?" · 🤖 automatica":""}</div>
               </div>
               <div className="num" style={{fontWeight:700}}>{eur(f.amount)}</div>
-              <button onClick={()=>onPayFixed(f)} style={{...btnG,padding:"6px 10px",fontSize:12}}>Pagata ✓</button>
+              {f.auto===false && <button onClick={()=>onPayFixed(f)} style={{...btnG,padding:"6px 10px",fontSize:12}}>Pagata ✓</button>}
             </div>
           ))}
         </div>
       )}
 
-      {stats.cats.length>0 && (
+      {monthStats.cats.length>0 && (
         <div style={card}>
-          <div style={{fontWeight:700,marginBottom:10}}>Dove vanno i soldi questo mese</div>
-          {stats.cats.slice(0,6).map(c=>(
+          <div style={{fontWeight:700}}>Dove vanno i soldi a {monthName(month)}</div>
+          <div style={{fontSize:11,color:"var(--text-faint)",marginBottom:10}}>Dall'1 a oggi, mese di calendario</div>
+          {monthStats.cats.slice(0,6).map(c=>(
             <div key={c.id} style={{marginBottom:9}}>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:13}}>
                 <span>{c.icon} {c.label}</span><span className="num" style={{fontWeight:700}}>{eur(c.value)}</span>
               </div>
               <div style={{height:6,background:"var(--surface-2)",borderRadius:4,marginTop:4}}>
-                <div style={{height:"100%",width:`${c.value/stats.cats[0].value*100}%`,background:"var(--grad)",borderRadius:4}}/>
+                <div style={{height:"100%",width:`${c.value/monthStats.cats[0].value*100}%`,background:"var(--grad)",borderRadius:4}}/>
               </div>
             </div>
           ))}
@@ -802,7 +841,13 @@ function Movements({txs,allTxs,budget,cycle,setCycle,onDelete,onEdit,onAdd,onImp
     const hay=normName([t.note,catOf(t.category).label,t.trip,t.file,(t.items||[]).join(" ")].filter(Boolean).join(" "));
     return qn.split(" ").every(w=>hay.includes(w)); };
   const searching=!!q.trim();
-  const list = txs.filter(t=>searching || inCycle(t,cycle,budget.payday)).filter(matchQ)
+  // vista per mese di calendario (predefinita) o da stipendio a stipendio
+  const [mode,setMode]=useState(()=>{ try{ return localStorage.getItem("galleggiapp_mov_mode")||"cal"; }catch(e){ return "cal"; } });
+  const [month,setMonth]=useState(()=>monthOf(new Date()));
+  const setModeKeep=m=>{ setMode(m); try{ localStorage.setItem("galleggiapp_mov_mode",m); }catch(e){} };
+  const period = mode==="cal" ? month : cycle;
+  const inPeriod = t => mode==="cal" ? (()=>{ const d=new Date(t.date); return d>=month.start && d<month.end; })() : inCycle(t,cycle,budget.payday);
+  const list = txs.filter(t=>searching || inPeriod(t)).filter(matchQ)
     .filter(t=>filter==="all"||t.type===filter)
     .sort((a,b)=>new Date(b.date)-new Date(a.date));
   const groups=[]; list.forEach(t=>{const k=new Date(t.date).toDateString(); const g=groups.find(g=>g.k===k); g?g.items.push(t):groups.push({k,d:t.date,items:[t]});});
@@ -819,8 +864,16 @@ function Movements({txs,allTxs,budget,cycle,setCycle,onDelete,onEdit,onAdd,onImp
           <span><b>{list.length}</b> {list.length===1?"movimento trovato":"movimenti trovati"} in tutti i mesi</span>
           <span className="num">{(()=>{const o=list.filter(t=>t.type==="out").reduce((a,t)=>a+t.amount,0), i=list.filter(t=>t.type==="in").reduce((a,t)=>a+t.amount,0); return [o&&`−${eur(o)}`,i&&`+${eur(i)}`].filter(Boolean).join(" · ")||"—";})()}</span>
         </div>
-      ) : <CycleNav cycle={cycle} setCycle={setCycle} payday={budget.payday}/>}
-      {!searching && cycle.start<budget.start && <div style={{fontSize:12,color:"var(--text-dim)",background:"var(--surface-2)",border:"1px solid var(--border)",borderRadius:12,padding:"8px 12px"}}>{cycle.end<=budget.start?"📜 Mese precedente all'inizio del bilancio: qui vedi solo lo storico, non entra nei conti.":`📅 Il bilancio parte dal ${fmtDate(budget.start)}: i movimenti prima non entrano nei conti.`}</div>}
+      ) : (<>
+        <div style={{display:"flex",gap:6,justifyContent:"center"}}>
+          {[["cal","📅 Mese"],["pay","💶 Da stipendio a stipendio"]].map(([k,l])=>(
+            <button key={k} onClick={()=>setModeKeep(k)} style={{...btnG,padding:"5px 12px",fontSize:12,background:mode===k?"var(--surface)":"transparent",borderColor:mode===k?"var(--violet)":"var(--border)"}}>{l}</button>))}
+        </div>
+        {mode==="cal" ? <MonthNav month={month} setMonth={setMonth}/> : <CycleNav cycle={cycle} setCycle={setCycle} payday={budget.payday}/>}
+        {(()=>{ const ps=txs.filter(inPeriod); const o=ps.filter(t=>t.type==="out").reduce((a,t)=>a+t.amount,0), i=ps.filter(t=>t.type==="in").reduce((a,t)=>a+t.amount,0);
+          return ps.length>0 && <div style={{display:"flex",justifyContent:"space-around",fontSize:12,color:"var(--text-dim)"}}><span>Entrate <b className="num" style={{color:"var(--green)"}}>{eur0(i)}</b></span><span>Uscite <b className="num" style={{color:"var(--text)"}}>{eur0(o)}</b></span><span>Saldo <b className="num" style={{color:i-o>=0?"var(--green)":"var(--red)"}}>{i-o>=0?"+":""}{eur0(i-o)}</b></span></div>; })()}
+      </>)}
+      {!searching && period.start<budget.start && <div style={{fontSize:12,color:"var(--text-dim)",background:"var(--surface-2)",border:"1px solid var(--border)",borderRadius:12,padding:"8px 12px"}}>{period.end<=budget.start?"📜 Mese precedente all'inizio del bilancio: qui vedi solo lo storico, non entra nei conti.":`📅 Il bilancio parte dal ${fmtDate(budget.start)}: i movimenti prima non entrano nei conti.`}</div>}
       <div style={{display:"flex",gap:8}}>
         {[["all","Tutti"],["out","Uscite"],["in","Entrate"],["reimb","🧾 Rimborsi"]].map(([k,l])=>(
           <button key={k} onClick={()=>setFilter(k)} style={{...btnG,padding:"7px 14px",fontSize:13,background:filter===k?"var(--grad)":"var(--surface-2)",borderColor:filter===k?"transparent":"var(--border)"}}>{l}</button>
@@ -876,6 +929,19 @@ function ReimbView({allTxs,onEdit,onReimbArrived}){
       ))}
       {done.length>0 && <button onClick={()=>setShowDone(!showDone)} style={{background:"none",border:"none",color:"var(--text-dim)",fontSize:12,textDecoration:"underline"}}>{showDone?"Nascondi":"Mostra"} le spese già rimborsate ({done.length})</button>}
       {showDone && <div style={card}>{done.sort((a,b)=>new Date(b.date)-new Date(a.date)).map(t=><TxRow key={t.id} t={t} onEdit={onEdit}/>)}</div>}
+    </div>
+  );
+}
+function MonthNav({month,setMonth}){
+  const isCur=monthOf(new Date()).key===month.key;
+  return (
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",...card,padding:"8px 10px"}}>
+      <button onClick={()=>setMonth(shiftMonth(month,-1))} style={{...btnG,padding:"6px 12px"}}>◀</button>
+      <div style={{textAlign:"center"}}>
+        <div style={{fontWeight:700}}>{monthLabel(month)}</div>
+        <div style={{fontSize:11,color:"var(--text-faint)"}}>{isCur?"mese in corso":"dall'1 alla fine del mese"}</div>
+      </div>
+      <button disabled={isCur} onClick={()=>setMonth(shiftMonth(month,1))} style={{...btnG,padding:"6px 12px"}}>▶</button>
     </div>
   );
 }
@@ -1471,8 +1537,9 @@ function SalvaAmounts({amounts,onSave}){
 
 // ─── Schermata: Statistiche ────────────────────────────────────────────────
 function Stats({txs,budget,now}){
-  const cur=cycleOf(now,budget.payday);
-  const cycles=[]; for(let i=5;i>=0;i--) cycles.push(shiftCycle(cur,-i,budget.payday));
+  // mesi di calendario: dall'1 alla fine del mese
+  const cur=monthOf(now);
+  const cycles=[]; for(let i=5;i>=0;i--) cycles.push(shiftMonth(cur,-i));
   const rows=cycles.filter(c=>c.end>budget.start).map(c=>{
     const s=computeCycle({cycle:c,now,txs,budget});
     return {c, inc:s.income, out:s.spent, bal:s.income-s.spent, cats:s.cats, cur:s.isCurrent, partial:s.partial, effStart:s.effStart};
@@ -1488,13 +1555,14 @@ function Stats({txs,budget,now}){
     <div className="fade" style={{display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:12}}>
       <div style={card}>
         <div style={{fontWeight:700}}>Entrate e uscite, mese per mese</div>
-        <div style={{fontSize:11,color:"var(--text-faint)",marginBottom:10}}>Ogni "mese" va da uno stipendio al successivo</div>
+        <div style={{fontSize:11,color:"var(--text-faint)",marginBottom:10}}>Mesi di calendario, dall'1 alla fine del mese. Il "ce la fai" nel Bilancio invece va da stipendio a stipendio.</div>
         {rows.map(r=>(
           <div key={r.c.key} style={{marginBottom:12}}>
             <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}>
-              <span style={{fontWeight:600}}>{cycleLabel(r.c)}{r.cur?" (in corso)":""}{r.partial&&!r.cur?` (dal ${fmtDate(r.effStart)})`:""}</span>
+              <span style={{fontWeight:600}}>{monthLabel(r.c)}{r.cur?" (in corso)":""}{r.partial&&!r.cur?` (dal ${fmtDate(r.effStart)})`:""}</span>
               <span className="num" style={{fontWeight:700,color:r.bal>=0?"var(--green)":"var(--red)"}}>{r.bal>=0?"+":""}{eur0(r.bal)}{r.cur?" finora":""}</span>
             </div>
+            {r.cur && r.inc===0 && <div style={{fontSize:11,color:"var(--text-faint)"}}>Lo stipendio arriva il {budget.payday}: fino ad allora il mese è in rosso, è normale.</div>}
             <div style={{height:7,background:"var(--surface-2)",borderRadius:4,marginTop:4}}><div style={{height:"100%",width:`${r.inc/max*100}%`,background:"var(--green)",borderRadius:4}}/></div>
             <div style={{height:7,background:"var(--surface-2)",borderRadius:4,marginTop:3}}><div style={{height:"100%",width:`${r.out/max*100}%`,background:"var(--red)",borderRadius:4}}/></div>
           </div>
@@ -1503,11 +1571,11 @@ function Stats({txs,budget,now}){
         <div style={{fontSize:11,color:"var(--text-faint)",marginTop:4}}>Bilancio tracciato dal {fmtLong(budget.start)}: i mesi prima non sono contati (si cambia in Opzioni).</div>
       </div>
       {past.length===0 && (
-        <div style={{...card,fontSize:13,color:"var(--text-dim)",lineHeight:1.45}}>📊 Il confronto con la tua media comparirà quando avrai almeno un mese completo tracciato, da stipendio a stipendio.</div>
+        <div style={{...card,fontSize:13,color:"var(--text-dim)",lineHeight:1.45}}>📊 Il confronto con la tua media comparirà quando avrai almeno un mese di calendario completo tracciato (dall'1 alla fine).</div>
       )}
       {past.length>0 && (
         <div style={card}>
-          <div style={{fontWeight:700,marginBottom:4}}>Questo mese (finora) vs la tua media</div>
+          <div style={{fontWeight:700,marginBottom:4}}>{monthLabel(cur)} (finora) vs la tua media</div>
           <div style={{fontSize:12,color:"var(--text-dim)",marginBottom:10}}>Media uscite dei mesi chiusi: <b className="num">{eur0(avgOut)}</b></div>
           {Object.keys({...catAvg,...Object.fromEntries((curRow?curRow.cats:[]).map(c=>[c.id,1]))}).map(id=>{
             const c=catOf(id); const a=catAvg[id]||0; const n=(curRow?.cats.find(x=>x.id===id)?.value)||0;
@@ -1782,7 +1850,10 @@ function Settings({fb,budget,saveBudget,txs,user,onLogout,autoStart,userCats,sav
   const [fixed,setFixed]=useState(budget.fixed||[]);
   const [startDate,setStartDate]=useState(budget.startDate||"");
   const [startBal,setStartBal]=useState(budget.startBalance!=null&&budget.startBalance!==""?String(budget.startBalance).replace(".",","):"");
-  const [nf,setNf]=useState({name:"",amount:"",day:"1",category:"casa"});
+  const emptyNf={name:"",amount:"",day:"1",category:"casa",every:"1",month:String(new Date().getMonth()),auto:true};
+  const [nf,setNf]=useState(emptyNf);
+  const [editId,setEditId]=useState(null);
+  const [expMonth,setExpMonth]=useState("all");
   const [saved,setSaved]=useState(false);
 
   const save=async(fx=fixed)=>{
@@ -1793,17 +1864,41 @@ function Settings({fb,budget,saveBudget,txs,user,onLogout,autoStart,userCats,sav
   };
   const addFixed=async()=>{
     const a=parseAmount(nf.amount); if(!nf.name.trim()||!a) return;
-    const fx=[...fixed,{id:uid(),name:nf.name.trim(),amount:a,day:Math.min(31,Math.max(1,parseInt(nf.day)||1)),category:nf.category}];
-    setFixed(fx); setNf({name:"",amount:"",day:"1",category:"casa"}); await save(fx);
+    const every=Number(nf.every)||1;
+    const data={name:nf.name.trim(),amount:a,day:Math.min(31,Math.max(1,parseInt(nf.day)||1)),category:nf.category,every,month:every>1?Number(nf.month)||0:0,auto:nf.auto!==false};
+    let fx, item;
+    if(editId){ fx=fixed.map(f=>f.id===editId?(item={...f,...data}):f); }
+    else {
+      item={id:uid(),...data,since:toInputDate(new Date())};
+      // se questo mese l'addebito c'è già stato, chiedo se registrarlo (altrimenti lo considero già fatto)
+      const today=new Date(); today.setHours(0,0,0,0);
+      const cyc=cycleOf(today,budget.payday);
+      const past=dueDatesBetween(item,cyc.start,today).filter(d=>!budget.start||d>=budget.start).pop();
+      if(past){
+        const already=txs.some(t=>(new Date(t.date)>=cyc.start) && looksLikeFixed(t,item));
+        if(!already && confirm(`${item.name} doveva già andare giù il ${fmtLong(past)}. La registro tra i movimenti di questo mese?`)){
+          const dt=new Date(past); dt.setHours(8,0,0,0);
+          await fb.setDoc(fb.doc(fb.db,"users",user.uid,"transactions",`ric-${item.id}-${toInputDate(past).replace(/-/g,"")}`),{id:`ric-${item.id}-${toInputDate(past).replace(/-/g,"")}`,type:"out",amount:item.amount,category:item.category,date:dt.toISOString(),note:item.name,fixedId:item.id,source:"ricorrente",auto:true,createdAt:new Date().toISOString()});
+        }
+        item.lastDebit=toInputDate(past);
+      }
+      fx=[...fixed,item];
+    }
+    setFixed(fx); setNf(emptyNf); setEditId(null); await save(fx);
   };
-  const delFixed=async id=>{const fx=fixed.filter(f=>f.id!==id); setFixed(fx); await save(fx);};
+  const editFixed=f=>{ setEditId(f.id); setNf({name:f.name,amount:String(f.amount).replace(".",","),day:String(f.day),category:f.category,every:String(freqOf(f)),month:String(Number(f.month)||0),auto:f.auto!==false}); };
+  const delFixed=async id=>{ const f=fixed.find(x=>x.id===id); if(f&&!confirm(`Togliere "${f.name}" dalle spese ricorrenti? I movimenti già registrati restano.`)) return; const fx=fixed.filter(f=>f.id!==id); setFixed(fx); if(editId===id){setEditId(null);setNf(emptyNf);} await save(fx);};
+  // l'addebito automatico aggiorna le ricorrenti (ultimo addebito): tengo il modulo allineato
+  useEffect(()=>{ setFixed(budget.fixed||[]); },[JSON.stringify(budget.fixed||[])]);
   const exportCsv=()=>{
     const head="data;tipo;categoria;importo;nota;fonte\n";
-    const body=txs.slice().sort((a,b)=>new Date(a.date)-new Date(b.date)).map(t=>[toInputDate(t.date),t.type==="in"?"entrata":"uscita",catOf(t.category).label,String(t.amount).replace(".",","),(t.note||"").replace(/;/g,","),t.source||"manuale"].join(";")).join("\n");
+    const m = expMonth==="all" ? null : monthOf(new Date(expMonth+"-01T12:00:00"));
+    const body=txs.filter(t=>!m || (new Date(t.date)>=m.start && new Date(t.date)<m.end)).sort((a,b)=>new Date(a.date)-new Date(b.date)).map(t=>[toInputDate(t.date),t.type==="in"?"entrata":"uscita",catOf(t.category).label,String(t.amount).replace(".",","),(t.note||"").replace(/;/g,","),t.source||"manuale"].join(";")).join("\n");
     const blob=new Blob(["﻿"+head+body],{type:"text/csv;charset=utf-8"});
-    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="galleggiapp-movimenti.csv"; a.click();
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=m?`galleggiapp-${m.key}.csv`:"galleggiapp-movimenti.csv"; a.click();
   };
-  const fixedTotal=fixed.reduce((a,f)=>a+f.amount,0);
+  const expMonths=[...new Set(txs.map(t=>monthOf(new Date(t.date)).key))].sort().reverse();
+  const fixedTotal=fixed.reduce((a,f)=>a+monthlyEq(f),0);
 
   return (
     <div className="fade" style={{display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:12}}>
@@ -1834,7 +1929,7 @@ function Settings({fb,budget,saveBudget,txs,user,onLogout,autoStart,userCats,sav
 
       <div style={card}>
         <div style={{fontWeight:700}}>🎯 Limiti mensili per categoria</div>
-        <div style={{fontSize:12,color:"var(--text-faint)",margin:"4px 0 10px",lineHeight:1.45}}>Quanto vuoi spendere al massimo da uno stipendio all'altro. Lascia vuoto per non mettere limiti. Ti avviso quando arrivi all'80% e quando lo superi; le spese di trasferta da rimborsare non contano.</div>
+        <div style={{fontSize:12,color:"var(--text-faint)",margin:"4px 0 10px",lineHeight:1.45}}>Quanto vuoi spendere al massimo in un mese di calendario (dall'1 alla fine). Lascia vuoto per non mettere limiti. Ti avviso quando arrivi all'80% e quando lo superi; le spese di trasferta da rimborsare non contano.</div>
         {[FUEL_CAT,...outCats()].filter(c=>c.id!=="donazioni").map(c=>(
           <div key={c.id} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 0"}}>
             <span style={{flex:1,fontSize:14}}>{c.icon} {c.label}</span>
@@ -1865,26 +1960,41 @@ function Settings({fb,budget,saveBudget,txs,user,onLogout,autoStart,userCats,sav
       </div>
 
       <div style={card}>
-        <div style={{fontWeight:700}}>📌 Spese fisse mensili</div>
-        <div style={{fontSize:12,color:"var(--text-faint)",margin:"4px 0 8px"}}>Affitto, abbonamenti, rate… Vengono tolte dal disponibile finché non le segni come pagate. Totale: <b className="num">{eur(fixedTotal)}</b></div>
-        {fixed.map(f=>(
-          <div key={f.id} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 0",borderBottom:"1px solid var(--border)"}}>
+        <div style={{fontWeight:700}}>🔁 Spese fisse e ricorrenti</div>
+        <div style={{fontSize:12,color:"var(--text-faint)",margin:"4px 0 8px",lineHeight:1.45}}>Affitto, telefono, Amazon Prime, DAZN, rate… Finché non vanno giù le tolgo dal disponibile; con 🤖 il giorno dell'addebito le registro da sola tra i movimenti (se l'importo era diverso, tocca il movimento e correggilo). In media: <b className="num">{eur(fixedTotal)}</b> al mese</div>
+        {fixed.slice().sort((a,b)=>(nextDue(a)||0)-(nextDue(b)||0)).map(f=>{ const nd=nextDue(f); return (
+          <div key={f.id} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 0",borderBottom:"1px solid var(--border)",background:editId===f.id?"rgba(139,92,246,.12)":"transparent"}}>
             <span>{catOf(f.category).icon}</span>
-            <div style={{flex:1,fontSize:14}}>{f.name}<div style={{fontSize:11,color:"var(--text-faint)"}}>giorno {f.day}</div></div>
+            <div onClick={()=>editFixed(f)} style={{flex:1,fontSize:14,cursor:"pointer",minWidth:0}}>{f.name}
+              <div style={{fontSize:11,color:"var(--text-faint)"}}>{freqLabel(f)}{nd?` · prossimo ${fmtDate(nd)}${nd.getFullYear()!==new Date().getFullYear()?" "+nd.getFullYear():""}`:""} · {f.auto!==false?"🤖 automatica":"✋ la segno io"}</div></div>
             <b className="num">{eur(f.amount)}</b>
-            <button onClick={()=>delFixed(f.id)} style={{background:"none",border:"none",color:"var(--text-faint)",fontSize:16}}>✕</button>
-          </div>
-        ))}
+            <button aria-label="Modifica" onClick={()=>editFixed(f)} style={{background:"none",border:"none",color:"var(--text-faint)",fontSize:15}}>✎</button>
+            <button aria-label="Elimina" onClick={()=>delFixed(f.id)} style={{background:"none",border:"none",color:"var(--text-faint)",fontSize:16}}>✕</button>
+          </div>); })}
         <div style={{display:"grid",gap:8,marginTop:12}}>
-          <input style={inputS} placeholder="Nome (es. Affitto camera)" value={nf.name} onChange={e=>setNf({...nf,name:e.target.value})}/>
+          {editId && <div style={{fontSize:12,fontWeight:700,color:"var(--violet)"}}>✎ Modifichi: {(fixed.find(f=>f.id===editId)||{}).name}</div>}
+          <input style={inputS} placeholder="Nome (es. DAZN, Telefono, Affitto)" value={nf.name} onChange={e=>setNf({...nf,name:e.target.value})}/>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-            <input style={inputS} inputMode="decimal" placeholder="Importo €" value={nf.amount} onChange={e=>setNf({...nf,amount:e.target.value})}/>
-            <input style={inputS} inputMode="numeric" placeholder="Giorno" value={nf.day} onChange={e=>setNf({...nf,day:e.target.value})}/>
+            <div><span style={label}>Importo €</span><input style={inputS} inputMode="decimal" placeholder="es. 34,99" value={nf.amount} onChange={e=>setNf({...nf,amount:e.target.value})}/></div>
+            <div><span style={label}>Giorno addebito</span><input style={inputS} inputMode="numeric" placeholder="1-31" value={nf.day} onChange={e=>setNf({...nf,day:e.target.value})}/></div>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:nf.every!=="1"?"1fr 1fr":"1fr",gap:8}}>
+            <div><span style={label}>Ogni quanto</span>
+              <select style={inputS} value={nf.every} onChange={e=>setNf({...nf,every:e.target.value})}>{FREQS.map(([v,l])=><option key={v} value={String(v)}>{l}</option>)}</select></div>
+            {nf.every!=="1" && <div><span style={label}>{nf.every==="12"?"Mese":"Un mese in cui va giù"}</span>
+              <select style={inputS} value={nf.month} onChange={e=>setNf({...nf,month:e.target.value})}>{MONTHS_IT.map((m,i)=><option key={i} value={String(i)}>{m}</option>)}</select></div>}
           </div>
           <select style={inputS} value={nf.category} onChange={e=>setNf({...nf,category:e.target.value})}>
             {outCats().map(c=><option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
           </select>
-          <button onClick={addFixed} style={btnG}>+ Aggiungi spesa fissa</button>
+          <label style={{display:"flex",alignItems:"center",gap:10,fontSize:14,padding:"4px 0"}}>
+            <input type="checkbox" checked={nf.auto!==false} onChange={e=>setNf({...nf,auto:e.target.checked})} style={{width:20,height:20}}/>
+            <span>🤖 Registrala da sola il giorno dell'addebito</span>
+          </label>
+          <div style={{display:"flex",gap:8}}>
+            {editId && <button onClick={()=>{setEditId(null);setNf(emptyNf);}} style={{...btnG,flex:1}}>Annulla</button>}
+            <button onClick={addFixed} style={{...(editId?btnP:btnG),flex:2}}>{editId?"Salva modifiche":"+ Aggiungi spesa ricorrente"}</button>
+          </div>
         </div>
       </div>
 
@@ -1895,7 +2005,13 @@ function Settings({fb,budget,saveBudget,txs,user,onLogout,autoStart,userCats,sav
       <div style={card}>
         <div style={{fontWeight:700,marginBottom:8}}>Dati</div>
         <button onClick={()=>window.dispatchEvent(new Event("show-changelog"))} style={{...btnG,width:"100%",marginBottom:8,display:"flex",justifyContent:"space-between"}}><span>ℹ️ Versione e novità</span><b>v{APP_VERSION}</b></button>
-        <button onClick={exportCsv} style={{...btnG,width:"100%"}}>⬇️ Esporta movimenti in CSV</button>
+        <div style={{display:"flex",gap:8}}>
+          <select style={{...inputS,flex:1,padding:"9px 10px",fontSize:14}} value={expMonth} onChange={e=>setExpMonth(e.target.value)}>
+            <option value="all">Tutti i movimenti</option>
+            {expMonths.map(k=>{ const m=monthOf(new Date(k+"-01T12:00:00")); return <option key={k} value={k}>{monthLabel(m)}</option>; })}
+          </select>
+          <button onClick={exportCsv} style={{...btnG,whiteSpace:"nowrap"}}>⬇️ CSV</button>
+        </div>
         <div style={{fontSize:12,color:"var(--text-faint)",marginTop:10}}>Accesso come {user.email}</div>
         <button onClick={onLogout} style={{...btnG,width:"100%",marginTop:8}}>Esci</button>
       </div>
@@ -3799,8 +3915,9 @@ function App(){
     let msg = t.updatedAt?"Modifica salvata":t.type==="in"?(t.covers&&t.covers.length?`Rimborso salvato: ${t.covers.length} spese chiuse`:"Entrata salvata"):"Spesa salvata";
     const lim=(budget.limits||{})[t.category];
     if(t.type==="out" && !t.reimb && lim>0){
-      const cyc=cycleOf(new Date(t.date),budget.payday);
-      const tot=[...txs.filter(x=>x.id!==t.id),t].filter(x=>x.type==="out"&&!isReimb(x)&&x.category===t.category&&inCycle(x,cyc,budget.payday)).reduce((a,x)=>a+x.amount,0);
+      const mo=monthOf(new Date(t.date));   // i limiti valgono per mese di calendario
+      const inMo=x=>{ const d=new Date(x.date); return d>=mo.start && d<mo.end; };
+      const tot=[...txs.filter(x=>x.id!==t.id),t].filter(x=>x.type==="out"&&!isReimb(x)&&x.category===t.category&&inMo(x)).reduce((a,x)=>a+x.amount,0);
       const pct=Math.round(tot/lim*100);
       if(pct>=100) msg=`⚠️ ${catOf(t.category).label}: limite superato (${eur0(tot)} su ${eur0(lim)})`;
       else if(pct>=80) msg=`⚠️ ${catOf(t.category).label}: sei al ${pct}% del limite`;
@@ -3843,13 +3960,54 @@ function App(){
     return out.sort((a,b)=>b.cycles-a.cycles||b.amount-a.amount);
   },[txRows,budgetLoaded,budget.payday,JSON.stringify(budget.fixed||[]),JSON.stringify(budget.dismissedRecurring||[])]);
   const budgetRaw=()=>{ const {start:_s,...keep}=budget; return keep; };
-  const acceptRecurring=async r=>{ await saveBudget({...budgetRaw(),fixed:[...(budget.fixed||[]),{id:uid(),name:r.name,amount:r.amount,day:r.day,category:r.category}]}); flash(`🔁 ${r.name} aggiunta alle spese fisse`); };
+  const acceptRecurring=async r=>{ await saveBudget({...budgetRaw(),fixed:[...(budget.fixed||[]),{id:uid(),name:r.name,amount:r.amount,day:r.day,category:r.category,every:1,month:0,auto:true,since:toInputDate(new Date())}]}); flash(`🔁 ${r.name} aggiunta alle ricorrenti`); };
   const dismissRecurring=async r=>{ await saveBudget({...budgetRaw(),dismissedRecurring:[...(budget.dismissedRecurring||[]),r.key]}); };
   const reimbArrived=g=>setAdding({type:"in",init:{type:"in",category:"rimborso",amount:Math.round(g.total*100)/100,note:`Rimborso ${g.trip}`,covers:g.list.map(t=>t.id)}});
   const delTx=async t=>{ if(!confirm(`Eliminare ${t.note||catOf(t.category).label} (${eur(t.amount)})?`)) return; const {db,doc,deleteDoc,setDoc}=fb; await deleteDoc(doc(db,"users",user.uid,"transactions",t.id));
     // se elimino un rimborso, le spese che copriva tornano "da rimborsare"
     for(const x of txRows.filter(x=>x.reimbBy===t.id)){ const y={...x}; delete y.reimbBy; await setDoc(doc(db,"users",user.uid,"transactions",x.id),y); } };
   const saveBudget=async b=>{ const {db,doc,setDoc}=fb; await setDoc(doc(db,"users",user.uid,"meta","budget"),b); };
+  // ── Addebito automatico delle ricorrenti: il giorno in cui vanno giù le registro tra i movimenti.
+  // Id del movimento fisso (ric-<voce>-<data>) = niente doppioni anche con PC e telefono aperti insieme;
+  // lastDebit sulla voce = se cancelli il movimento (es. abbonamento disdetto) non lo ricreo.
+  const autoRan=useRef("");
+  useEffect(()=>{
+    if(!fb||!user||!budgetLoaded||!budgetDoc||txLoading||txErr) return;
+    const fixed=budgetDoc.fixed||[]; if(!fixed.some(f=>f.auto!==false)) return;
+    const today=new Date(); today.setHours(0,0,0,0);
+    const tomorrow=new Date(today.getFullYear(),today.getMonth(),today.getDate()+1);
+    const sig=today.toDateString()+"|"+JSON.stringify(fixed)+"|"+start.getTime();
+    if(autoRan.current===sig) return; autoRan.current=sig;
+    const pd=budget.payday;
+    const floor=new Date(Math.max(cycleOf(today,pd).start.getTime(), start.getTime()));
+    const ids=new Set(txRows.map(t=>t.id));
+    const newTx=[]; let changed=false;
+    const nf=fixed.map(f=>{
+      if(f.auto===false) return f;
+      let from = f.lastDebit ? (()=>{ const d=new Date(f.lastDebit+"T00:00:00"); return new Date(d.getFullYear(),d.getMonth(),d.getDate()+1); })() : new Date(floor);
+      if(f.since){ const s0=new Date(f.since+"T00:00:00"); if(s0>from) from=s0; }
+      const dates=dueDatesBetween(f, from, tomorrow);
+      if(!dates.length) return f;
+      dates.forEach(d=>{
+        const id=`ric-${f.id}-${toInputDate(d).replace(/-/g,"")}`;
+        if(ids.has(id)) return;
+        const cyc=cycleOf(d,pd);
+        // già pagata a mano ("Pagata ✓", notifica, PDF…) in quel mese? allora non la registro di nuovo
+        const done=txRows.some(t=>inCycle(t,cyc,pd) && (t.fixedId===f.id || looksLikeFixed(t,f)));
+        if(done) return;
+        const dt=new Date(d); dt.setHours(8,0,0,0);
+        newTx.push({id,type:"out",amount:f.amount,category:f.category,date:dt.toISOString(),note:f.name,fixedId:f.id,source:"ricorrente",auto:true,createdAt:new Date().toISOString()});
+      });
+      changed=true; return {...f,lastDebit:toInputDate(dates[dates.length-1])};
+    });
+    if(!changed) return;
+    (async()=>{ try{
+      const {db,doc,setDoc}=fb;
+      for(const t of newTx) await setDoc(doc(db,"users",user.uid,"transactions",t.id),t);
+      await setDoc(doc(db,"users",user.uid,"meta","budget"),{...budgetDoc,fixed:nf});
+      if(newTx.length) flash(newTx.length===1?`🔁 Addebitata: ${newTx[0].note} ${eur(newTx[0].amount)}`:`🔁 Addebitate ${newTx.length} spese ricorrenti`);
+    }catch(e){ autoRan.current=""; } })();
+  },[fb,user,budgetLoaded,budgetDoc,txLoading,txErr,txRows,start.getTime()]);
   const payFixed=async f=>{ await saveTx({id:uid(),type:"out",amount:f.amount,category:f.category,date:new Date().toISOString(),note:f.name,fixedId:f.id,source:"fissa",createdAt:new Date().toISOString()}); };
 
   if(!fb) return fbSlow ? <Diagnostic stage="fb"/> : <div style={{minHeight:"100vh",display:"grid",placeItems:"center",color:"var(--text-dim)"}}>Caricamento…</div>;
@@ -3868,6 +4026,8 @@ function App(){
     if(diff>SALARY_TOLERANCE_DAYS) paydayHint=`L'ultimo stipendio l'hai registrato il giorno ${d}, ma come giorno di paga è impostato il ${budget.payday}. Se ti pagano verso il ${d}, cambialo in ⚙️: il "mese" va da uno stipendio all'altro e così il conto torna.`;
   }
   const stats=computeCycle({cycle:curCycle,now,txs,budget});
+  const curMonth=monthOf(now);
+  const monthStats=computeCycle({cycle:curMonth,now,txs,budget});
   const recent=txs.filter(t=>inCycle(t,curCycle,budget.payday)).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,6);
   const TABS=[["home","📊","Bilancio"],["mov","📒","Movimenti"],["lista","🛒","Lista"],["benz","⛽","Benzina"],["salva","🐷","Salvadanaio"],["stats","📈","Grafici"]];
 
@@ -3894,7 +4054,7 @@ function App(){
         <div style={{fontSize:12,color:"var(--text-dim)",marginTop:6}}>{/permission|insufficient/i.test(txErr)?"Sembra un problema di permessi: controlla le regole di Firestore.":/unavailable|offline|network/i.test(txErr)?"Sembra un problema di connessione: appena torna la rete si sistema da solo.":"Prova a ricaricare la pagina; se ricapita mandami il dettaglio qui sopra."}</div>
         <button onClick={()=>location.reload()} style={{...btnG,marginTop:8,padding:"7px 12px",fontSize:13}}>↻ Ricarica</button></div>}
 
-      {tab==="home"  && <Home stats={stats} cycle={curCycle} onPayFixed={payFixed} recent={recent} onAdd={openAdd} onImport={()=>setImporting(true)} onEdit={openEdit} onOpenSettings={()=>setTab("set")} hasBudget={!!budgetDoc} paydayHint={paydayHint} pendingReimb={pendingReimb} onOpenReimb={openReimb} limits={budget.limits} recurring={recurring} onAcceptRecurring={acceptRecurring} onDismissRecurring={dismissRecurring}/>}
+      {tab==="home"  && <Home stats={stats} monthStats={monthStats} month={curMonth} cycle={curCycle} onPayFixed={payFixed} recent={recent} onAdd={openAdd} onImport={()=>setImporting(true)} onEdit={openEdit} onOpenSettings={()=>setTab("set")} hasBudget={!!budgetDoc} paydayHint={paydayHint} pendingReimb={pendingReimb} onOpenReimb={openReimb} limits={budget.limits} recurring={recurring} onAcceptRecurring={acceptRecurring} onDismissRecurring={dismissRecurring}/>}
       {tab==="mov"   && <Movements key={movFilter||"all"} txs={allTxs} allTxs={allTxs} budget={budget} cycle={cycle} setCycle={setCycle} onDelete={delTx} onEdit={openEdit} onAdd={openAdd} onImport={()=>setImporting(true)} initialFilter={movFilter} onReimbArrived={reimbArrived}/>}
       {tab==="lista" && <ShoppingList fb={fb} user={user} perDay={stats.perDay} onCheckout={saveTx}/>}
       {tab==="benz"  && <BenzinSection initialAmount={fuelPrefill} onInitialUsed={()=>setFuelPrefill(null)} cycleFuel={stats.list.filter(t=>t.source==="benzinapp").reduce((a,t)=>a+t.amount,0)} cycleLabelText={cycleLabel(curCycle)}/>}

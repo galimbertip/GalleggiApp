@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "gpverse-graphics": {
+      "type": "http",
+      "url": "https://gpverse-graphics.onrender.com/mcp",
+      "headersHelper": "python3 \"${GPVERSE_ENGINE:-$HOME/gpverse-engine}/client/intestazione.py\" 2>/dev/null || echo '{}'",
+      "timeout": 600000
+    }
+  }
+}

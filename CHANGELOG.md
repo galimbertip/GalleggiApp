@@ -2,6 +2,10 @@
 
 Schema **V.maggiore.minore.patch**: *maggiore* = cambi di struttura, *minore* = nuove funzioni, *patch* = correzioni.
 
+## v2.7.0 — 2026-12-26 · Nuove icone del menu
+- Menu in alto e ⚙️ con icone disegnate apposta per GalleggiApp: uguali su ogni telefono e PC, nei colori dell'app
+- Icone create con GPverse Graphics Service e scritte dentro la pagina: funzionano anche senza rete
+
 ## v2.6.0 — 2026-12-09 · Spese ricorrenti e mese di calendario
 - 🔁 Spese ricorrenti: telefono, Amazon, DAZN, affitto… con giorno di addebito e frequenza (ogni mese, 2, 3, 4, 6 mesi o ogni anno)
 - 🤖 Il giorno in cui vanno giù le registro da sola tra i movimenti; se l'importo era diverso tocchi il movimento e lo correggi

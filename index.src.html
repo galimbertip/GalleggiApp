@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- GalleggiApp v2.6.0 · un progetto GPverse · cronologia completa in CHANGELOG (in fondo al codice e nella schermata Novità) -->
+<!-- GalleggiApp v2.7.0 · un progetto GPverse · cronologia completa in CHANGELOG (in fondo al codice e nella schermata Novità) -->
 <html lang="it">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>GalleggiApp</title>
   <meta name="theme-color" content="#0b1120">
-  <meta name="version" content="2.6.0">
+  <meta name="version" content="2.7.0">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="GalleggiApp">
@@ -103,8 +103,11 @@ const { useState, useEffect, useMemo, useRef } = React;
 
 // ─── Versione ─────────────────────────────────────────────────────────────
 // Schema V.maggiore.minore.patch — maggiore: cambi di struttura · minore: nuove funzioni · patch: correzioni
-const APP_VERSION = "2.6.0";
+const APP_VERSION = "2.7.0";
+// Icone del menu (GPverse Graphics Service, originali in grafica/icone)
+const ICONE_MENU = {home:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11.5 12 4l8.5 7.5H18V20H6v-8.5Z" fill="#3b6ef0"/><path d="M10 20v-5h4v5"/></g></svg>',mov:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.500l2.300 1.500 2.300-1.500L12 5l2.400-1.500L16.700 5 19 3.500v17L16.700 19l-2.300 1.500L12 19l-2.400 1.500L7.300 19 5 20.500Z" fill="#8b5cf6"/><path d="M8.500 9.300h7M8.500 12.300h7M8.500 15.300h4"/></g></svg>',lista:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.5h15l-2 8h-11Z" fill="#0ea5c6"/><path d="M2.5 4h2.3l2.7 11.5"/><path d="M7.7 19.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0ZM15.7 19.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0Z" fill="#f4f7ff"/></g></svg>',benz:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 20.5V5.5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15Z" fill="#f5a623"/><path d="M3 20.5h13M7.3 6.8h4.4v4H7.3ZM14.5 12.5h1.2a1.8 1.8 0 0 1 1.8 1.8v2.4a1.7 1.7 0 0 0 3.4 0V8.8L17.6 5.5"/></g></svg>',salva:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 9.6C6 6.9 8.8 5.6 12 5.6c.9 0 1.7.1 2.5.3L18 3.8l.1 3.9c1 .8 1.7 1.7 2.1 2.8h1.6v4.6h-2c-.6 1-1.3 1.7-2.3 2.4v3h-3.6v-1.7a13 13 0 0 1-4.2 0v1.7H6.1v-3.2C4.3 16 3.5 14.3 3.5 12.4c0-1 .4-2 1.1-2.8Z" fill="#ec4899"/><path d="M9.300 8.900c1.500-.5 3.100-.5 4.500-.1M3.500 12.300C2.300 12 1.800 11 2.200 9.800"/><path d="M16.35 10.6a0.25 0.25 0 1 0 0.5 0a0.25 0.25 0 1 0 -0.5 0Z" fill="#f4f7ff"/></g></svg>',stats:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V16.500l5-5 3.500 3.500 7.500-8V20Z" fill="#16a36f"/><path d="M15 6.500h5.200v5.200"/></g></svg>',set:'<svg aria-hidden="true" style="display:block" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><g fill="none" stroke="#f4f7ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.33 5.30L10.50 2.52L13.50 2.52L13.67 5.30L15.55 6.09L17.64 4.23L19.77 6.36L17.91 8.45L18.70 10.33L21.48 10.50L21.48 13.50L18.70 13.67L17.91 15.55L19.77 17.64L17.64 19.77L15.55 17.91L13.67 18.70L13.50 21.48L10.50 21.48L10.33 18.70L8.45 17.91L6.36 19.77L4.23 17.64L6.09 15.55L5.30 13.67L2.52 13.50L2.52 10.50L5.30 10.33L6.09 8.45L4.23 6.36L6.36 4.23L8.45 6.09Z" fill="#5b6c84"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z" fill="#f4f7ff"/></g></svg>'};
 const CHANGELOG = [
+ {"v": "2.7.0", "date": "2026-12-26", "title": "Nuove icone del menu", "items": ["Menu in alto e ⚙️ con icone disegnate apposta per GalleggiApp: uguali su ogni telefono e PC, nei colori dell'app", "Icone create con GPverse Graphics Service e scritte dentro la pagina: funzionano anche senza rete"]},
  {"v": "2.6.0", "date": "2026-12-09", "title": "Spese ricorrenti e mese di calendario", "items": ["🔁 Spese ricorrenti: telefono, Amazon, DAZN, affitto… con giorno di addebito e frequenza (ogni mese, 2, 3, 4, 6 mesi o ogni anno)", "🤖 Il giorno in cui vanno giù le registro da sola tra i movimenti; se l'importo era diverso tocchi il movimento e lo correggi", "Niente doppioni: se l'avevi già segnata (Pagata ✓, notifica, PDF) non la registro di nuovo, e se cancelli un addebito non lo ricreo", "Ricorrenti modificabili (✎) con il prossimo addebito in elenco; se aggiungi una voce già andata giù questo mese ti chiedo se registrarla", "📅 Grafici, \"Dove vanno i soldi\", limiti per categoria ed export CSV ora per mese di calendario (dall'1 alla fine)", "Il \"ce la fai\" e il budget al giorno restano da stipendio a stipendio", "Movimenti: scegli tra 📅 Mese e 💶 Da stipendio a stipendio, con entrate, uscite e saldo del periodo"]},
  {"v": "2.5.1", "date": "2026-11-25", "title": "Prezzi carburanti dal PC di casa", "items": ["Il sito del Ministero blocca i server di GitHub (verificato): i prezzi ufficiali li pubblica ogni mattina il PC di casa con un timer automatico", "Se i prezzi non sono disponibili, pulsante \"🏛️ Apri Osservaprezzi\" per il sito ufficiale", "Avviso se i dati hanno più di 2 giorni"]},
  {"v": "2.5.0", "date": "2026-11-25", "title": "Benzinai vicino a te che funziona", "items": ["Ricerca benzinai rifatta: non usa più proxy gratuiti (chiusi o a pagamento, per questo falliva sempre)", "Prezzi ufficiali MIMIT scaricati ogni mattina da GitHub e divisi per zona: l'app scarica solo la tua", "Per Benzina, Diesel, GPL e Metano vedi subito il distributore più vicino e il più economico", "Elenco ordinabile per distanza o prezzo, prezzo self o servito, pulsante 🧭 Vai per la navigazione", "Quanto risparmi su un pieno andando al più economico invece che al più vicino", "Avviso se il prezzo di un distributore non viene aggiornato da più di 3 giorni"]},
@@ -4029,7 +4032,7 @@ function App(){
   const curMonth=monthOf(now);
   const monthStats=computeCycle({cycle:curMonth,now,txs,budget});
   const recent=txs.filter(t=>inCycle(t,curCycle,budget.payday)).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,6);
-  const TABS=[["home","📊","Bilancio"],["mov","📒","Movimenti"],["lista","🛒","Lista"],["benz","⛽","Benzina"],["salva","🐷","Salvadanaio"],["stats","📈","Grafici"]];
+  const TABS=[["home","Bilancio"],["mov","Movimenti"],["lista","Lista"],["benz","Benzina"],["salva","Salvadanaio"],["stats","Grafici"]];
 
   return (
     <div style={{maxWidth:560,margin:"0 auto",padding:"calc(14px + env(safe-area-inset-top)) 14px 110px"}}>
@@ -4039,12 +4042,12 @@ function App(){
           <div style={{fontWeight:800,fontSize:20,letterSpacing:"-.3px"}}>GalleggiApp</div>
           <div style={{fontSize:11,color:"var(--text-faint)"}}>☁️ Stessi dati su PC e telefono</div>
         </div>
-        <button aria-label="Opzioni" onClick={()=>setTab("set")} style={{...btnG,width:42,height:42,padding:0,borderRadius:14,fontSize:20,background:tab==="set"?"var(--grad)":"var(--surface-2)",borderColor:tab==="set"?"transparent":"var(--border)"}}>⚙️</button>
+        <button aria-label="Opzioni" onClick={()=>setTab("set")} style={{...btnG,width:42,height:42,padding:0,borderRadius:14,fontSize:20,background:tab==="set"?"var(--grad)":"var(--surface-2)",borderColor:tab==="set"?"transparent":"var(--border)",display:"grid",placeItems:"center"}} dangerouslySetInnerHTML={{__html:ICONE_MENU.set}}/>
       </header>
       <nav style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:4,marginBottom:14}}>
-        {TABS.map(([k,ic,l])=>(
+        {TABS.map(([k,l])=>(
           <button key={k} onClick={()=>{setTab(k); if(k==="mov") setMovFilter(null);}} style={{...btnG,padding:"6px 1px 5px",borderRadius:12,display:"flex",flexDirection:"column",alignItems:"center",gap:1,background:tab===k?"var(--grad)":"var(--surface-2)",borderColor:tab===k?"transparent":"var(--border)"}}>
-            <span style={{fontSize:17,lineHeight:1.1}}>{ic}</span>
+            <span dangerouslySetInnerHTML={{__html:ICONE_MENU[k]}}/>
             <span style={{fontSize:k==="salva"?8.6:9.5,fontWeight:600,letterSpacing:k==="salva"?"-.45px":"-.2px",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l}</span>
           </button>
         ))}
